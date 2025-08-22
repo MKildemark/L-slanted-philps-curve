@@ -136,21 +136,22 @@ function sample_from_prior(prior_info; rng=Random.GLOBAL_RNG)
         dist_type = prior_info.distributions[i]
         a = prior_info.parameters[i, 1]
         b = prior_info.parameters[i, 2]
+        lb = prior_info.support[i, 1]+1e-4
+        ub = prior_info.support[i, 2]-1e-4
         if dist_type == "normal"
-            # θ[i] = rand(rng, Normal(a, b))
-            θ[i] = -0.01
+            θ[i] = rand(rng, Normal(a, b))
         elseif dist_type == "inverse_gamma"
             # θ[i] = rand(rng, InverseGamma(a, b))
-            θ[i] = rand(rng, Uniform(0.0, 1.0)) # sample from inverse gamma will give inf due to infinite right tail and create problems
+            θ[i] = rand(rng, Uniform(0.1, 2.0)) # sample from inverse gamma will give inf due to infinite right tail and create problems   
         elseif dist_type == "beta"
             θ[i] = rand(rng, Beta(a, b))
         elseif dist_type == "uniform"
-            b = min(0.5, b) 
-            a = max(-0.5, a) # ensure that the support is finite
             θ[i] = rand(rng, Uniform(a, b))
         else
             error("Unknown prior distribution: $dist_type")
         end
+        # ensure that θ is within the support
+        θ[i] = clamp(θ[i], lb, ub)
     end
     return θ
 end

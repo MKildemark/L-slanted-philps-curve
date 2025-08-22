@@ -86,7 +86,7 @@ function model_specs()
 
     support = [ -2.0  2.0;    # φ₁
                 -1.5  1.5;    # φ₂
-                -5.0  0.0;    # ξ
+                0.0  5.0;    # ξ
                  0.0 Inf;    # σ_u0
                  0.0 Inf;    # σ_u1
                  0.0 Inf;    # σ_v0
@@ -103,10 +103,10 @@ function model_specs()
         "inverse_gamma","inverse_gamma","inverse_gamma","inverse_gamma","inverse_gamma",
         "beta", "beta", "inverse_gamma", "inverse_gamma")
 
-    # For β(a,b) prior we store (a,b)
+    
     prior_hyperparameters = [ 0.0 0.5;      # φ₁
                                0.0 0.5;      # φ₂
-                              -0.02 0.5;    # ξ
+                              0.02 0.5;    # ξ
                                2.0 0.01;     # σ_u0
                                2.0 0.01;     # σ_u1
                                2.0 0.0005;   # σ_v0
