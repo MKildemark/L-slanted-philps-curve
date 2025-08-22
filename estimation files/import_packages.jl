@@ -34,9 +34,6 @@ using BenchmarkTools
 # Tools for diagnostics and analysis of MCMC chains
 using MCMCChains
 
-# Advanced visualization and analysis for Bayesian inference
-using ArviZ
-
 # Additional statistical utilities and functions
 using StatsBase
 

@@ -281,7 +281,7 @@ function run_chain(chain_id, model, y, X, prior_info,
                                           rng       = rng)
             elseif filter == "switching kalman"
             _, _, _,π_samp, α_samp=
-                _ = ms_kalman_filter(model, y, θ, a1, P1; X=X, do_smooth = true)
+                _ = ms_kalman_filter(model, y, θ, a1, P1; X=X, do_smooth = false)
             π_draws[rec_i, :, :] .= π_samp
             end
      

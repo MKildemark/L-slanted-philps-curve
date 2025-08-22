@@ -10,33 +10,32 @@ include("import_packages.jl")
 
 using Main.state_space_model
 
-################## Kim filter following Kim 1994 Dynamic linear models with Markov-Switching ##################
-###############################################################################################################
+
 
 function ms_kalman_filter(model, y, θ, a1, P1; X = nothing, do_smooth = false)
-    # -------- 1.  pull regime‑specific system matrices -----------------------
+    # Get state-space matrices
     Z0,Z1,H0,H1,d0,d1,T0,T1,R0,R1,Q0,Q1,c0,c1,P_diff,P_trans,π0 = get_state_space(model, θ)
     Z  = (Z0, Z1);    H = (H0, H1);       d = (d0, d1)
     Tm = (T0, T1);    R = (R0, R1);       Q = (Q0, Q1);    c = (c0, c1)
 
-    # -------- 2.  dimensions & allocation -----------------------------------
+
     Y = y
     n, m = size(Y)                 # n = #observables,   m = time periods
     k    = size(T0, 1)             # state dimension
-    S    = 2                       # number of regimes (hard‑wired)
+    S    = 2                       # number of regimes 
 
-    # ─ filtered storage
+    #  storage
     α_f   = zeros(k, m, S)         # filtered state means
     P_f   = zeros(k, k, m, S)      # filtered state covariances
     π_f   = zeros(S, m)            # filtered regime probabilities
     α_mix = zeros(k, m)            # filtered regime‑averaged state mean
 
-    # ─ quantities required by smoother (Kim 1994)
-    a_pred_mix  = zeros(k, m, S)   # one‑step‑ahead predicted mean (regime‑specific)
-    P_pred_mix  = zeros(k, k, m, S)# idem covariance
-    w_ij_all    = zeros(S, S, m)   # joint prob  P(s_{t‑1}=i, s_t=j | y₁:ₜ)
 
-    # ─ temporaries for current time step (length S² arrays)
+    a_pred_mix  = zeros(k, m, S)   
+    P_pred_mix  = zeros(k, k, m, S)
+    w_ij_all    = zeros(S, S, m)   
+
+  
     a_pred = [zeros(k)    for _ in 1:S^2]
     P_pred = [zeros(k,k)  for _ in 1:S^2]
     a_upd  = [zeros(k)    for _ in 1:S^2]
@@ -44,24 +43,19 @@ function ms_kalman_filter(model, y, θ, a1, P1; X = nothing, do_smooth = false)
     f_ij   = zeros(S, S)
     w_ij   = zeros(S, S)
 
-    # ─ initial conditions -----------------------------------------------------
+    # initalize
     α_prev = [copy(a1) for _ in 1:S]
     P_prev = [copy(P1) for _ in 1:S]
     π_prev = copy(π0)
 
     logL = 0.0
 
-    # =========================================================================
-    #                        FORWARD PASS
-    # =========================================================================
+    # filtering
     for t in 1:m
-        # -----------------------------------------------------
-        # 1. prediction & update for every (i j) combination
-        # -----------------------------------------------------
         for i in 1:S, j in 1:S
-            idx = (i-1)*S + j                           # flatten (i,j) → idx ∈ 1:4
-            Ti, Ri, Qi = Tm[i], R[i], Q[i]             # transition depends on s_{t‑1}=i
-            Zj, Hj, dj = Z[j],  H[j], d[j]             # measurement depends on s_t=j
+            idx = (i-1)*S + j                         
+            Ti, Ri, Qi = Tm[i], R[i], Q[i]             
+            Zj, Hj, dj = Z[j],  H[j], d[j]           
             if X === nothing
                 a_pred[idx] .= Ti*α_prev[i] + c[i]
             else
@@ -84,22 +78,18 @@ function ms_kalman_filter(model, y, θ, a1, P1; X = nothing, do_smooth = false)
             f_ij[i, j] = exp(-0.5*(logdet(F) + v'*(F\v) + n*log(2π)))
         end
 
-        # -----------------------------------------------------
-        # 2. joint & marginal regime probabilities
-        # -----------------------------------------------------
+        # regime probabilities
         for i in 1:S, j in 1:S
-            w_ij[i, j] = f_ij[i, j] * π_prev[i] * P_trans[i, j]   # un‑normalised
+            w_ij[i, j] = f_ij[i, j] * π_prev[i] * P_trans[i, j]  
         end
-        f_t   = sum(w_ij)               # predictive density p(y_t|y₁:ₜ₋₁)
+        f_t   = sum(w_ij)             
         logL += log(f_t)
-        w_ij ./= f_t                    # now Σ_{i,j} w_ij = 1
+        w_ij ./= f_t                    
         w_ij_all[:, :, t] .= w_ij       # store for smoother
         π_curr = vec(sum(w_ij; dims = 1))
         π_f[:, t] .= π_curr
 
-        # -----------------------------------------------------
-        # 3. mixture to obtain filtered state for each regime
-        # -----------------------------------------------------
+        # state prediction
         a_curr = deepcopy(α_prev)
         P_curr = deepcopy(P_prev)
         for j in 1:S
@@ -118,9 +108,7 @@ function ms_kalman_filter(model, y, θ, a1, P1; X = nothing, do_smooth = false)
         end
         α_mix[:, t] .= π_curr[1]*a_curr[1] + π_curr[2]*a_curr[2]
 
-        # -----------------------------------------------------
-        # 4. regime‑specific one‑step‑ahead prediction (needed by smoother)
-        # -----------------------------------------------------
+       # regime-specific one-step-ahead prediction for smoother
         for j in 1:S
             π_pred_j = sum(π_prev[i] * P_trans[i, j] for i in 1:S)
             if π_pred_j < eps()
@@ -135,20 +123,17 @@ function ms_kalman_filter(model, y, θ, a1, P1; X = nothing, do_smooth = false)
                 (a_pred[(i-1)*S + j] - a_pred_mix[:, t, j])') for i in 1:S)
         end
 
-        # -----------------------------------------------------
-        # 5. advance to next period
-        # -----------------------------------------------------
         α_prev, P_prev, π_prev = a_curr, P_curr, π_curr
     end  # filtering loop
 
-    # quick return if only filtering requested
+    # return filtered states
     if !do_smooth
         return logL, α_f, P_f, π_f, α_mix
     end
 
-    # =========================================================================
-    #                        BACKWARD (Kim 1994) SMOOTHER
-    # =========================================================================
+
+    #   BACKWARD (Kim 1994) SMOOTHER  (not used)
+    
     α_s    = similar(α_f)
     P_s    = similar(P_f)
     π_s    = similar(π_f)
@@ -160,15 +145,11 @@ function ms_kalman_filter(model, y, θ, a1, P1; X = nothing, do_smooth = false)
     π_s[:, m]      .= π_f[:, m]
     α_smix[:, m]   .= α_mix[:, m]
 
-    tmp_ξ = zeros(S, S)                       # ξ_ij = P(s_t=i, s_{t+1}=j | Y_T)
+    tmp_ξ = zeros(S, S)                       
     A_ij  = [zeros(k)   for _ in 1:S^2]       # smoothed means conditional on (i,j)
     P_ij  = [zeros(k,k) for _ in 1:S^2]       # smoothed covariances conditional on (i,j)
 
     for t in (m-1):-1:1
-        # -----------------------------------------------------
-        # 1. smoothed joint regime prob.  ξ_ij
-        #    (Kim 1994, eq. 24; uses stored w_{ij}(t+1))
-        # -----------------------------------------------------
         tmp_ξ .= w_ij_all[:, :, t+1]
         for i in 1:S, j in 1:S
             if π_f[j, t+1] > eps()
@@ -188,9 +169,7 @@ function ms_kalman_filter(model, y, θ, a1, P1; X = nothing, do_smooth = false)
         end
         π_s[:, t] ./= sum(π_s[:, t])
 
-        # -----------------------------------------------------
-        # 2. state smoothing for every (i,j)
-        # -----------------------------------------------------
+
         for i in 1:S, j in 1:S
             idx  = (i-1)*S + j
             Pf_i = P_f[:, :, t, i]
@@ -201,9 +180,7 @@ function ms_kalman_filter(model, y, θ, a1, P1; X = nothing, do_smooth = false)
             P_ij[idx] .= Pf_i + J_ij * (P_s[:, :, t+1, j] - Ppred) * J_ij'
         end
 
-        # -----------------------------------------------------
-        # 3. collapse mixture over j  →  smoothed (α_s, P_s)
-        # -----------------------------------------------------
+
         for i in 1:S
             if π_s[i, t] < eps()
                 α_s[:, t, i]   .= 0.0

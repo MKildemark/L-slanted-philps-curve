@@ -76,9 +76,7 @@ function state_space(θ)
      T1 = T_state  # Transition matrix in slanted state
     
     # R maps the shocks to the state vector.
-    # Here we assume three independent shocks:
-    # • A shock for the trend (μ) with variance σ_μ²,
-    # • Two shocks for the cycle (ψ and ψ*) with variance σ_ψ².
+
     R = [0.0   0.0   0.0;
          1.0   0.0   0.0;
          0.0   1.0   0.0;
